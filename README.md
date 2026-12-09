@@ -28,6 +28,8 @@ return {
 - Prefer the focused terminal's nonempty title; otherwise retain the label body.
   Terminal titles override manual tab names. The leading `digits. ` in a fallback
   label is reserved for the index; digits in a terminal's own title are preserved.
+- Show Codex's leading spinner as a fixed `[Running]` prefix in the tab label.
+  Rex continues to show its activity indicator at the end of the tab.
 - Limit the complete label to 128 bytes without splitting UTF-8 characters.
 - Coalesce event bursts into one 100 ms timer per session without postponing
   continuously changing titles. Skip unchanged labels to prevent rename loops.

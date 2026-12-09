@@ -1,6 +1,19 @@
 -- Start from a rexpack events callback, never from the configuration VM.
 local M = {}
 
+local spinner_frames = {
+    ["⠋"] = true, ["⠙"] = true, ["⠹"] = true, ["⠸"] = true, ["⠼"] = true,
+    ["⠴"] = true, ["⠦"] = true, ["⠧"] = true, ["⠇"] = true, ["⠏"] = true,
+}
+
+local function stabilize_title(title)
+    -- Codex prepends a three-byte Braille frame and a space while working.
+    -- Rex already shows activity at the end of the tab.
+    local frame, body = title:match("^(...) (.+)$")
+    if spinner_frames[frame] then return "[Running] " .. body end
+    return title
+end
+
 local function disappeared(err)
     local message = tostring(err)
     return message:find("code=session_not_found", 1, true)
@@ -53,7 +66,7 @@ function M.start(api)
                 end
             end
             local prefix = tostring(index - 1) .. ". "
-            local label = prefix .. truncate(title, 128 - #prefix)
+            local label = prefix .. truncate(stabilize_title(title), 128 - #prefix)
             -- Renaming emits more view/label events. No-op writes must be skipped.
             if label ~= window.label then
                 local result, write_err = api.session.set_window_label{
