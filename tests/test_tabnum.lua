@@ -203,26 +203,28 @@ function TestNumbering:testForegroundNameWhenProgramHasNoTitle()
     self.sync("s")
     lu.assertEquals(self.windows[1].label, "0. sleep")
 end
-function TestNumbering:testRunningTitleStaysStableAcrossSpinnerFrames()
+function TestNumbering:testTitleOmitsSpinnerWithoutRenamingAcrossFrames()
     self.windows[1].focused_block_id = "pane"
     local title = "构建 | rex-tabnum"
     self.api.block.call = function() return { title = title } end
+    self.sync("s")
+    local writes = #self.writes
     for _, frame in ipairs({ "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }) do
         title = frame .. " 构建 | rex-tabnum"
         self.handlers["terminal.title_changed"]({ session_id = "s" }, {})
         self:flush()
-        lu.assertEquals(self.windows[1].label, "0. [Running] 构建 | rex-tabnum")
+        lu.assertEquals(self.windows[1].label, "0. 构建 | rex-tabnum")
     end
-    lu.assertEquals(#self.writes, 3)
 
     title = "构建 | rex-tabnum"
     self.handlers["terminal.title_changed"]({ session_id = "s" }, {})
     self:flush()
     lu.assertEquals(self.windows[1].label, "0. 构建 | rex-tabnum")
+    lu.assertEquals(#self.writes, writes)
 end
 function TestNumbering:testSpinnerLikeCharactersInRegularTitlesArePreserved()
     self.windows[1].focused_block_id = "pane"
-    for _, title in ipairs({ "⠁ Braille", "Notes ⠋ draft", "⠋notes" }) do
+    for _, title in ipairs({ "⠁ Braille", "Notes ⠋ draft", "⠋notes", "[Running] notes" }) do
         self.api.block.call = function() return { title = title } end
         self.sync("s")
         lu.assertEquals(self.windows[1].label, "0. " .. title)

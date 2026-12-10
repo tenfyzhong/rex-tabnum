@@ -32,8 +32,8 @@ return {
   nonempty terminal title. If neither a title nor a process name is available,
   retain the label body. The leading `digits. ` in a fallback label is reserved
   for the index; digits in a program's own title are preserved.
-- Show Codex's leading spinner as a fixed `[Running]` prefix in the tab label.
-  Rex continues to show its activity indicator at the end of the tab.
+- Omit Codex's leading spinner from the tab label. Rex shows activity at the
+  end of the tab.
 - Limit the complete label to 128 bytes without splitting UTF-8 characters.
 - Coalesce event bursts into one 100 ms timer per session without postponing
   continuously changing titles. Skip unchanged labels to prevent rename loops.

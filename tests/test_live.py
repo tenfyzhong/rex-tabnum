@@ -75,7 +75,7 @@ class LiveNumbering(unittest.TestCase):
         time.sleep(2)
         run("send", "-s", session, "-b", second["block_ids"][0], "⠼ building")
         run("send-key", "-s", session, "-b", second["block_ids"][0], "enter")
-        self.wait_labels(session, ["0. [Running] building"])
+        self.wait_labels(session, ["0. building"])
         run("send", "-s", session, "-b", second["block_ids"][0], "after-reload")
         run("send-key", "-s", session, "-b", second["block_ids"][0], "enter")
         self.wait_labels(session, ["0. after-reload"])
