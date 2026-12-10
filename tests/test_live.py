@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import time
@@ -19,6 +20,38 @@ def run(*args):
 
 @unittest.skipUnless(os.environ.get("REX_LIVE_TEST") == "1", "requires configured plugin and live opt-in")
 class LiveNumbering(unittest.TestCase):
+    def wait_labels(self, session, expected):
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            view = json.loads(run("session", "inspect", session, "--json"))
+            labels = [w["label"] for w in view["windows"]]
+            if labels == expected:
+                return
+            time.sleep(0.1)
+        self.assertEqual(labels, expected)
+
+    def test_title_recovers_when_foreground_program_exits(self):
+        created = json.loads(run("new", "rex-tabnum-process-acceptance", "--json", "--shell=none",
+                                 "--", "/bin/bash", "--noprofile", "--norc", "-i"))
+        session = created["session_id"]
+        self.addCleanup(run, "kill", session)
+        block = created["initial_windows"][0]["block_ids"][0]
+        target = ("-s", session, "-b", block)
+        command = shlex.join([shutil.which("python3"), str(ROOT / "tests/title_fixture.py")])
+
+        run("send", *target, command)
+        run("send-key", *target, "enter")
+        self.wait_labels(session, ["0. dynamic-alpha"])
+        run("send", *target, "user@server")
+        run("send-key", *target, "enter")
+        self.wait_labels(session, ["0. user@server"])
+        run("send-key", *target, "ctrl+d")
+        self.wait_labels(session, ["0. bash"])
+
+        # The child did not clear its title. The label changed because its owner exited.
+        title = json.loads(run("do", *target, "com.superlogical.terminal.title", "--json"))
+        self.assertEqual(title["title"], "user@server")
+
     def test_titles_create_close_and_reload(self):
         status = json.loads(run("do", "rexpack_events_control", "op=status"))
         self.assertEqual(status["state"], "running", status)
@@ -28,34 +61,24 @@ class LiveNumbering(unittest.TestCase):
         self.addCleanup(run, "kill", session)
         block = created["initial_windows"][0]["block_ids"][0]
 
-        def wait_labels(expected):
-            deadline = time.monotonic() + 8
-            while time.monotonic() < deadline:
-                view = json.loads(run("session", "inspect", session, "--json"))
-                labels = [w["label"] for w in view["windows"]]
-                if labels == expected:
-                    return
-                time.sleep(0.1)
-            self.assertEqual(labels, expected)
-
-        wait_labels(["0. dynamic-alpha"])
+        self.wait_labels(session, ["0. dynamic-alpha"])
         run("send", "-s", session, "-b", block, "9. 中文 title")
         run("send-key", "-s", session, "-b", block, "enter")
-        wait_labels(["0. 9. 中文 title"])
+        self.wait_labels(session, ["0. 9. 中文 title"])
         second = json.loads(run("window", "new", "-s", session, "Second", "--focus=false",
                                 "--json", "--shell=none", "--", shutil.which("python3"),
                                 str(ROOT / "tests/title_fixture.py")))
-        wait_labels(["0. 9. 中文 title", "1. dynamic-alpha"])
+        self.wait_labels(session, ["0. 9. 中文 title", "1. dynamic-alpha"])
         run("window", "close", "-s", session, created["initial_windows"][0]["window_id"])
-        wait_labels(["0. dynamic-alpha"])
+        self.wait_labels(session, ["0. dynamic-alpha"])
         run("config", "reload")
         time.sleep(2)
         run("send", "-s", session, "-b", second["block_ids"][0], "⠼ building")
         run("send-key", "-s", session, "-b", second["block_ids"][0], "enter")
-        wait_labels(["0. [Running] building"])
+        self.wait_labels(session, ["0. [Running] building"])
         run("send", "-s", session, "-b", second["block_ids"][0], "after-reload")
         run("send-key", "-s", session, "-b", second["block_ids"][0], "enter")
-        wait_labels(["0. after-reload"])
+        self.wait_labels(session, ["0. after-reload"])
         self.assertEqual(json.loads(run("do", "rexpack_events_control", "op=status"))["state"], "running")
 
 

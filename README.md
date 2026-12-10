@@ -24,10 +24,14 @@ return {
 
 - Number each local session independently in tab order: `0. Title`, `1. Title`.
 - Number existing tabs on startup and follow creation, closure, reorder, pane
-  focus, label edits, and terminal title changes.
-- Prefer the focused terminal's nonempty title; otherwise retain the label body.
-  Terminal titles override manual tab names. The leading `digits. ` in a fallback
-  label is reserved for the index; digits in a terminal's own title are preserved.
+  focus, label edits, terminal title changes, and foreground process changes.
+- Use the focused terminal's title when the foreground program set it. When
+  the title is empty or belongs to an earlier program, use the current program
+  name. For example, logging out of SSH switches the label back to the local shell.
+- If Rex cannot identify the title owner or foreground process, keep using a
+  nonempty terminal title. If neither a title nor a process name is available,
+  retain the label body. The leading `digits. ` in a fallback label is reserved
+  for the index; digits in a program's own title are preserved.
 - Show Codex's leading spinner as a fixed `[Running]` prefix in the tab label.
   Rex continues to show its activity indicator at the end of the tab.
 - Limit the complete label to 128 bytes without splitting UTF-8 characters.
@@ -36,6 +40,10 @@ return {
 - Ignore sessions/windows deleted during synchronization; surface other errors.
 
 The plugin has no idle polling. Only local sessions are covered, not remote hosts.
+
+On macOS, Rex draws the pane header. Enable **Prefer generated titles** in
+**Settings → Terminal → Titles** to show the foreground program and its directory
+in the pane header.
 
 ## Migrate from standalone scripts
 
@@ -59,7 +67,8 @@ For acceptance against a running Rex with this plugin already configured:
 REX_BIN=/absolute/path/to/rex make integration
 ```
 
-The opt-in Python unittest creates and cleans up its own session, verifies title
-changes and tab numbering, and reloads the actual Rex configuration. It does not
-edit the configuration or close existing sessions. Reorder, focused-pane changes,
-UTF-8 truncation, event coalescing, and deletion races have unit coverage.
+The opt-in Python tests create and clean up their own sessions, verify tab
+numbering and title recovery after a foreground process exits, and reload the
+actual Rex configuration. They do not edit the configuration or close existing
+sessions. Reorder, focused-pane changes, UTF-8 truncation, event coalescing, and
+deletion races have unit coverage.
