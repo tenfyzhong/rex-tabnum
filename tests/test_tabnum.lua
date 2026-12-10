@@ -156,6 +156,53 @@ function TestNumbering:testTitleFollowsFocusedPaneAndPreservesNumberLikeText()
     self:flush()
     lu.assertEquals(self.windows[1].label, "0. right pane")
 end
+function TestNumbering:testTitleFollowsForegroundWhenSSHExitsWithoutResettingTitle()
+    self.windows[1].focused_block_id = "pane"
+    local shell = { pid = 10, name = "fish" }
+    local ssh = { pid = 11, name = "ssh" }
+    local foreground = shell
+    local terminal = { title = "fish ~/work", owner = shell }
+    self.api.block.call = function(_, method)
+        if method == "process" then return { foreground = foreground } end
+        return terminal
+    end
+
+    self.sync("s")
+    lu.assertEquals(self.windows[1].label, "0. fish ~/work")
+
+    foreground = ssh
+    self.handlers["terminal.process_changed"]({ session_id = "s", block_id = "pane" }, {})
+    self:flush()
+    lu.assertEquals(self.windows[1].label, "0. ssh")
+
+    terminal = { title = "user@server", owner = ssh }
+    self.handlers["terminal.title_changed"]({ session_id = "s", block_id = "pane" }, {})
+    self:flush()
+    lu.assertEquals(self.windows[1].label, "0. user@server")
+
+    foreground = shell
+    self.handlers["terminal.process_changed"]({ session_id = "s", block_id = "pane" }, {})
+    self:flush()
+    lu.assertEquals(self.windows[1].label, "0. fish")
+end
+function TestNumbering:testTitleOwnerMustMatchForegroundPidAndName()
+    self.windows[1].focused_block_id = "pane"
+    self.api.block.call = function(_, method)
+        if method == "process" then return { foreground = { pid = 11, name = "fish" } } end
+        return { title = "user@server", owner = { pid = 11, name = "ssh" } }
+    end
+    self.sync("s")
+    lu.assertEquals(self.windows[1].label, "0. fish")
+end
+function TestNumbering:testForegroundNameWhenProgramHasNoTitle()
+    self.windows[1].focused_block_id = "pane"
+    self.api.block.call = function(_, method)
+        if method == "process" then return { foreground = { pid = 12, name = "sleep" } } end
+        return { title = "" }
+    end
+    self.sync("s")
+    lu.assertEquals(self.windows[1].label, "0. sleep")
+end
 function TestNumbering:testRunningTitleStaysStableAcrossSpinnerFrames()
     self.windows[1].focused_block_id = "pane"
     local title = "构建 | rex-tabnum"

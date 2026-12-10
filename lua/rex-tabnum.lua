@@ -32,6 +32,21 @@ local function truncate(text, limit)
     return text:sub(1, stop - 1)
 end
 
+local function terminal_title(api, target)
+    local terminal = api.block.call("com.superlogical.terminal", "title", target)
+    if not terminal then return end
+
+    local process = api.block.call("com.superlogical.terminal", "process", target)
+    local foreground = process and process.foreground
+    local owner = terminal.owner
+    -- OSC titles survive process exit. Discard a title owned by a different process.
+    if foreground and owner and (owner.pid ~= foreground.pid or owner.name ~= foreground.name) then
+        return foreground.name
+    end
+    if terminal.title and terminal.title ~= "" then return terminal.title end
+    return foreground and foreground.name
+end
+
 function M.start(api)
     local attached, pending = {}, {}
     local function sync(session_id)
@@ -56,14 +71,10 @@ function M.start(api)
             -- A leading '<digits>. ' is reserved for the managed index.
             local title = (window.label or ""):gsub("^%d+%. ", "", 1)
             if window.focused_block_id then
-                local terminal = api.block.call("com.superlogical.terminal", "title", {
+                title = terminal_title(api, {
                     session_id = session_id,
                     block_id = window.focused_block_id,
-                })
-                if terminal and terminal.title and terminal.title ~= "" then
-                    -- Do not strip digits from the program's own title.
-                    title = terminal.title
-                end
+                }) or title
             end
             local prefix = tostring(index - 1) .. ". "
             local label = prefix .. truncate(stabilize_title(title), 128 - #prefix)
@@ -92,6 +103,7 @@ function M.start(api)
     end
     local function changed(ctx) schedule(ctx.session_id) end
     api.on("terminal.title_changed", changed)
+    api.on("terminal.process_changed", changed)
     api.on("window_created", changed)
     api.on("window_closed", changed)
     api.on("window_label_changed", changed)
