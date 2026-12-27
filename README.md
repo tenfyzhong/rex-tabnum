@@ -15,14 +15,28 @@ return {
     "tenfyzhong/rex-tabnum",
     lazy = true,
     events = function()
-        require("rex-tabnum").start(rex)
+        require("rex-tabnum").start(rex, {
+            tab_scope = "session", -- "global" for continuous vertical tab numbers
+        })
     end,
 }
 ```
 
+For a vertical tab bar, set `tab_scope = "global"` to number all local tabs
+from 0 in Rex session order, then window order. With two tabs in one session
+and three in the next, the numbers are `0, 1` and `2, 3, 4`. Collapsing a
+session keeps its numbers. Moving, adding or removing sessions and tabs
+updates the affected labels.
+
+Use the same `tab_scope` in [rex-tmux-keybinds](https://github.com/tenfyzhong/rex-tmux-keybinds)
+for matching numeric shortcuts. You can put `return "global"` in
+`~/.config/rex/tab_scope.lua` and use `tab_scope = require("tab_scope")` in
+both specs. Run `rex config check` and `rex config reload` after changes.
+The setting is explicit and stays in effect when you switch layouts.
+
 ## Behavior
 
-- Number each local session independently in tab order: `0. Title`, `1. Title`.
+- By default (`"session"`), restart numbering at 0 in each local session.
 - Number existing tabs on startup and follow creation, closure, reorder, pane
   focus, label edits, terminal title changes, and foreground process changes.
 - Use the focused terminal's title when the foreground program set it. When
@@ -35,8 +49,9 @@ return {
 - Omit Codex's leading spinner from the tab label. Rex shows activity at the
   end of the tab.
 - Limit the complete label to 128 bytes without splitting UTF-8 characters.
-- Coalesce event bursts into one 100 ms timer per session without postponing
-  continuously changing titles. Skip unchanged labels to prevent rename loops.
+- Coalesce title changes in a 100 ms timer per session. In global mode, changes
+  to session order or tab counts share one timer across sessions. Skip
+  unchanged labels to prevent rename loops.
 - Ignore sessions/windows deleted during synchronization; surface other errors.
 
 The plugin has no idle polling. Only local sessions are covered, not remote hosts.
@@ -65,10 +80,13 @@ For acceptance against a running Rex with this plugin already configured:
 
 ```sh
 REX_BIN=/absolute/path/to/rex make integration
+# With tab_scope = "global" in the running configuration
+REX_TAB_SCOPE=global make integration
 ```
 
 The opt-in Python tests create and clean up their own sessions, verify tab
 numbering and title recovery after a foreground process exits, and reload the
 actual Rex configuration. They do not edit the configuration or close existing
-sessions. Reorder, focused-pane changes, UTF-8 truncation, event coalescing, and
+sessions. They also move two test sessions to check numbering after a reorder.
+Focused-pane changes, UTF-8 truncation, event coalescing, and
 deletion races have unit coverage.

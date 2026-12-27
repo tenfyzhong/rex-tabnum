@@ -95,6 +95,76 @@ function TestNumbering:testSessionScopeAndNewSession()
     self:flush()
     lu.assertEquals(self.writes[#self.writes].session_id, "other")
 end
+function TestNumbering:startSessions(scope)
+    self.sessions = { { session_id = "z" }, { session_id = "empty" }, { session_id = "s" } }
+    self.first = { { window_id = "one", label = "First" } }
+    local windows = { z = self.first, empty = {}, s = self.windows }
+    self.api.call = function(name)
+        lu.assertEquals(name, "session.list")
+        return { sessions = self.sessions }
+    end
+    self.api.session.view = function(args)
+        assert(self.attached[args.session_id])
+        return { windows = windows[args.session_id] }
+    end
+    self.api.session.set_window_label = function(args)
+        table.insert(self.writes, args)
+        for _, window in ipairs(windows[args.session_id]) do
+            if window.window_id == args.window_id then window.label = args.label end
+        end
+        return {}
+    end
+    self.sync = numbering.start(self.api, { tab_scope = scope })
+end
+function TestNumbering:testGlobalOrderAndSessionDefault()
+    self:startSessions("global")
+    lu.assertEquals(self.first[1].label, "0. First")
+    lu.assertEquals(self.windows[1].label, "1. Editor")
+    lu.assertEquals(self.windows[2].label, "2. Logs")
+    numbering.start(self.api)
+    lu.assertEquals(self.windows[1].label, "0. Editor")
+    lu.assertEquals(self.windows[2].label, "1. Logs")
+end
+function TestNumbering:testGlobalWindowChangesShiftLaterSessions()
+    self:startSessions("global")
+    table.insert(self.first, { window_id = "two", label = "Next" })
+    self.handlers.window_created({ session_id = "z" }, {})
+    self.handlers.session_view_changed({ session_id = "s" }, {})
+    lu.assertEquals(#self.timers, 1)
+    self:flush()
+    lu.assertEquals(self.first[2].label, "1. Next")
+    lu.assertEquals(self.windows[1].label, "2. Editor")
+    table.remove(self.first, 1)
+    self.handlers.window_closed({ session_id = "z" }, {})
+    self:flush()
+    lu.assertEquals(self.windows[2].label, "2. Logs")
+end
+function TestNumbering:testGlobalSessionMoveDestroyAndCreate()
+    self:startSessions("global")
+    table.insert(self.sessions, table.remove(self.sessions, 1))
+    self.handlers.session_moved({}, { session_id = "z" })
+    self:flush()
+    lu.assertEquals(self.first[1].label, "2. First")
+    table.remove(self.sessions, 2)
+    self.handlers.session_destroyed({}, { session_id = "s" })
+    self:flush()
+    lu.assertEquals(self.first[1].label, "0. First")
+    table.insert(self.sessions, 1, { session_id = "s" })
+    self.handlers.session_created({}, { session = self.sessions[1] })
+    self:flush()
+    lu.assertEquals(self.first[1].label, "2. First")
+end
+function TestNumbering:testGlobalTitleUpdateKeepsOffset()
+    self:startSessions("global")
+    self.windows[1].focused_block_id = "pane"
+    self.api.call = function() error("title-only changes should reuse the offset") end
+    self.handlers["terminal.title_changed"]({ session_id = "s" }, {})
+    self:flush()
+    lu.assertEquals(self.windows[1].label, "1. fish ~/work")
+end
+function TestNumbering:testInvalidScope()
+    lu.assertErrorMsgContains("tab_scope", numbering.start, self.api, { tab_scope = "unknown" })
+end
 function TestNumbering:testLongUtf8TitleFitsLimit()
     self.windows[1].label = string.rep("中", 150)
     self.sync("s")

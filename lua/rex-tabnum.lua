@@ -46,9 +46,15 @@ local function terminal_title(api, target)
     return foreground and foreground.name
 end
 
-function M.start(api)
-    local attached, pending = {}, {}
-    local function sync(session_id)
+function M.start(api, options)
+    if options == nil then options = {} end
+    assert(type(options) == "table", "rex-tabnum: options must be a table")
+    local scope = options.tab_scope
+    assert(scope == nil or scope == "session" or scope == "global",
+        "rex-tabnum: tab_scope must be 'session' or 'global'")
+    local global = scope == "global"
+    local attached, pending, offsets = {}, {}, {}
+    local function sync_session(session_id, offset)
         if not session_id then return end
         if not attached[session_id] then
             local result, err = api.session.attach{ session_id = session_id }
@@ -66,7 +72,8 @@ function M.start(api)
             end
             error("tab numbering: " .. tostring(err))
         end
-        for index, window in ipairs(view.windows or {}) do
+        local windows = view.windows or {}
+        for index, window in ipairs(windows) do
             -- A leading '<digits>. ' is reserved for the managed index.
             local title = (window.label or ""):gsub("^%d+%. ", "", 1)
             if window.focused_block_id then
@@ -75,7 +82,7 @@ function M.start(api)
                     block_id = window.focused_block_id,
                 }) or title
             end
-            local prefix = tostring(index - 1) .. ". "
+            local prefix = tostring(offset + index - 1) .. ". "
             local label = prefix .. truncate(strip_spinner(title), 128 - #prefix)
             -- Renaming emits more view/label events. No-op writes must be skipped.
             if label ~= window.label then
@@ -89,12 +96,42 @@ function M.start(api)
                 end
             end
         end
+        return #windows
     end
 
-    -- One timer per session: bursts coalesce without indefinitely postponing
-    -- an update when a program emits a continuous stream of title changes.
+    local function sync_all()
+        local sessions, err = api.call("session.list")
+        if not sessions then error("tab numbering: " .. tostring(err)) end
+        local offset = 0
+        for _, session in ipairs(sessions.sessions or {}) do
+            local id = session.session_id
+            local count = sync_session(id, offset)
+            if global and count then
+                offsets[id] = offset
+                offset = offset + count
+            end
+        end
+    end
+
+    local function sync(session_id)
+        if global and not offsets[session_id] then return sync_all() end
+        sync_session(session_id, offsets[session_id] or 0)
+    end
+
+    -- Structural events can shift every later session. One full pass also
+    -- covers any pending title or focus updates.
+    local all_timer
+    local function schedule_all()
+        if all_timer then return end
+        for _, timer in pairs(pending) do timer:cancel() end
+        pending = {}
+        all_timer = api.after(0.1, function()
+            all_timer = nil
+            sync_all()
+        end)
+    end
     local function schedule(session_id)
-        if not session_id or pending[session_id] then return end
+        if not session_id or pending[session_id] or all_timer then return end
         pending[session_id] = api.after(0.1, function()
             pending[session_id] = nil
             sync(session_id)
@@ -103,27 +140,28 @@ function M.start(api)
     local function changed(ctx) schedule(ctx.session_id) end
     api.on("terminal.title_changed", changed)
     api.on("terminal.process_changed", changed)
-    api.on("window_created", changed)
-    api.on("window_closed", changed)
+    api.on("window_created", global and schedule_all or changed)
+    api.on("window_closed", global and schedule_all or changed)
     api.on("window_label_changed", changed)
     -- Covers focus changes and drag/reorder as well as structural changes.
     api.on("session_view_changed", changed)
-    api.on("session_created", function(_, event)
+    if global then api.on("session_moved", schedule_all) end
+    api.on("session_created", global and schedule_all or function(_, event)
         if event.session then schedule(event.session.session_id) end
     end)
     api.on("session_destroyed", function(_, event)
         local session_id = event.session_id
         attached[session_id] = nil
+        offsets[session_id] = nil
+        if global then return schedule_all() end
         if pending[session_id] then
             pending[session_id]:cancel()
             pending[session_id] = nil
         end
     end)
 
-    local sessions, err = api.call("session.list")
-    if not sessions then error("tab numbering: " .. tostring(err)) end
-    for _, session in ipairs(sessions.sessions or {}) do sync(session.session_id) end
-    return sync
+    sync_all()
+    return global and sync_all or sync
 end
 
 return M
